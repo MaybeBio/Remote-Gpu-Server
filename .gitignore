@@ -1,0 +1,6 @@
+refers/
+.superpowers/
+docs/superpowers/
+CLAUDE.md
+__pycache__/
+*.pyc
