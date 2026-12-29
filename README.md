@@ -1,120 +1,104 @@
 <div align="center">
 
-# GPU Runner
+# gpuctl
 
-**在远程 GPU 主机上提交、监控、解读和回收深度学习任务**
+**像本地一样，在远程 GPU 主机上执行任意命令**
 
-本机 CLI + 远端轻量 runner + Claude Code Skill · 纯 SSH · 纯用户态 · 禁止 root
+一个本机 CLI · 纯 SSH · 无需远端部署 · 禁止 root
 
 </div>
 
 ---
 
-## 功能
+## 特性
 
-- **资源总览** — 各卡显存 / 利用率 / 温度 / 占用进程
-- **任务发现** — 自动列出 tmux 会话与 GPU 进程，区分 runner 受管任务与手动任务
-- **后台提交** — tmux 新会话启动，自动激活 conda 环境，立即返回 `run_id`，SSH 断开不影响训练
-- **实时监控** — 轮询状态与增量日志（stdout / stderr / `metrics.jsonl`），后台 watcher 在 OOM、NaN、停滞、非零退出、磁盘过满时写入告警
-- **安全护栏** — 硬性拒绝 root / `sudo` / `su` / `doas` / `pkexec`；GPU 卡锁防止并发撞卡；超时自动熔断
-- **结果回收** — 查看 checkpoint / 指标，`rsync` 拉回本地
-- **统一 JSON** — 所有命令输出一个 JSON 信封，便于 Agent 解析
+- 直接透传：`gpuctl nvidia-smi`、`gpuctl wc -l xx.file`，参数不用手动加引号
+- 输出实时直通，退出码原样返回；支持交互命令（`gpuctl tmux attach -t run1`）
+- 复用 SSH ControlMaster 连接，每次调用不重新握手
+- 纯本机安装，GPU 主机不需要部署任何代码
+- 硬性拦截 `sudo` / `su` / `doas` / `pkexec`
 
-## 快速开始
+## 安装
 
 ```bash
-# 1. 配置 SSH 免密（默认目标 csn@pcdh，可用 --host 或 GPU_HOST 覆盖）
-ssh csn@pcdh 'nvidia-smi -L'
+# pipx（推荐）
+pipx install .
 
-# 2. 部署远端 runner 到 GPU 主机 ~/.local/bin/gpu-runner
-gpuctl deploy
+# 或 uv
+uv tool install .
 
-# 3. 查看 GPU 与任务
-gpuctl gpus
-gpuctl ps
-
-# 4. 提交训练任务（默认 conda 环境 idr）
-gpuctl submit --project myexp --cmd "python train.py" --workdir /home/csn/myexp
-
-# 5. 监控与结果
-gpuctl status --run-id <run_id>
-gpuctl logs   --run-id <run_id> --metrics
-gpuctl watch  --run-id <run_id>          # 后台告警
-gpuctl alerts --run-id <run_id>
-gpuctl results --run-id <run_id>
-gpuctl pull   --run-id <run_id> --dest ./pulled/<run_id>
-
-# 6. 停止
-gpuctl kill --run-id <run_id>
+# 或 pip
+pip install .
 ```
 
-## 命令
+从 Git 仓库安装：
 
-| 命令 | 作用 |
+```bash
+pipx install git+https://github.com/<you>/<repo>.git
+uvx --from git+https://github.com/<you>/<repo>.git gpuctl --version
+```
+
+## 用法
+
+```bash
+gpuctl [--host HOST] [--tty] [--version] -- <command...>
+```
+
+| 选项 | 说明 |
 | --- | --- |
-| `gpuctl deploy` | 部署 / 更新远端 `gpu-runner` |
-| `gpuctl version` | 本地版本与配置 |
-| `gpuctl gpus` | GPU 显存、利用率、占用进程 |
-| `gpuctl ps` | tmux 会话与 GPU 进程（`managed` / `run_id`） |
-| `gpuctl submit` | 提交后台任务（`--project --cmd --workdir [--conda-env idr] [--gpus 0,1] [--timeout 3600]`） |
-| `gpuctl status` | 刷新并返回任务状态，或列出最近任务 |
-| `gpuctl logs` | 增量读取日志与指标（`--offset` / `--metrics` / `--stream`） |
-| `gpuctl watch` | 启动后台 watcher，异常时写入告警 |
-| `gpuctl alerts` | 增量读取告警（`--after-offset`） |
-| `gpuctl kill` | 停止任务并释放 GPU 锁 |
-| `gpuctl results` | 列出 run 文件与最近产出、最终指标 |
-| `gpuctl pull` | `rsync` 拉回 run 目录或指定远端路径 |
+| `--host`, `-H` | SSH 目标，默认 `$GPU_HOST` 或 `csn@pcdh` |
+| `--tty`, `-t` | 强制分配伪终端（`ssh -t`），用于 `tmux attach` 等交互命令 |
+| `--version` | 显示版本 |
 
-所有命令输出统一 JSON 信封：
+示例：
 
-```json
-{"ok": true, "tool": "gpu_status", "run_id": null, "data": {}, "error": null}
-{"ok": false, "tool": "gpu_submit", "run_id": null, "data": null,
- "error": {"code": "GPU_BUSY", "message": "...", "retryable": true}}
+```bash
+# 像本地一样执行任意命令
+gpuctl nvidia-smi
+gpuctl --host csn@pcdh wc -l /home/csn/xx.file
+gpuctl ls -la /home/csn/proj
+gpuctl cat /home/csn/proj/train.py
+
+# 进入交互式 shell / 远程 tmux
+gpuctl
+gpuctl -t tmux attach -t run1
+
+# 长任务在远端 tmux 里跑（断开 SSH 不影响）
+gpuctl tmux new -d -s run1 'conda run -n idr python train.py > ~/run1.log 2>&1'
+gpuctl tmux capture-pane -p -t run1 -S -100
+gpuctl tail -n 100 ~/run1.log
+gpuctl tmux ls
+gpuctl tmux kill-session -t run1
 ```
 
-## 目录结构
-
-```text
-gpu_runner/gpu_runner.py    远端 runner（单文件，Python 3.8+ 标准库）
-gpuctl/gpuctl               本机 CLI（单文件，SSH 透传）
-skill/gpu-runner/SKILL.md   Claude Code 使用规范
-tests/                      单元测试 + 可选远端集成脚本
-```
-
-远端数据目录 `~/.gpu_agent/`：
-
-```text
-runs/<run_id>/   cmd.sh · meta.json · status.json · pid · stdout.log · stderr.log · exit_code · metrics.jsonl · alerts.jsonl
-locks/           每卡一个锁文件
-watchers/        watcher pid 文件
-```
-
-训练脚本可通过环境变量 `$RUN_DIR` 追加写 `metrics.jsonl`（每行一个 JSON），供 `logs --metrics` 与 watcher 读取。
-
-## 配置
-
-| 项 | 默认值 | 覆盖方式 |
-| --- | --- | --- |
-| SSH 目标 | `csn@pcdh` | `--host` / `GPU_HOST` |
-| 远端 runner 路径 | `~/.local/bin/gpu-runner` | `--remote-bin` |
-| 远端数据根 | `~/.gpu_agent` | `--remote-root` / `GPU_RUNNER_ROOT` |
-| conda 环境 | `idr` | `--conda-env` |
+> 注意：`gpuctl nvidia-smi --help` 会把 `--help` 透传给远端命令；`gpuctl --help` 才是本工具帮助。
 
 ## 安全
 
-- runner 检测到 `euid == 0` 直接拒绝执行；任何提交命令含 `sudo` / `su` / `doas` / `pkexec` 一律 `GUARD_DENIED`
-- 工具自身不提供提权入口；需要 root 的操作请人工执行
-- 手动 `tmux` / 进程（`managed: false`）的 `kill --pid` / `kill --tmux-session` 需人工确认
+- 参数中任何 token 命中 `sudo` / `su` / `doas` / `pkexec`（含引号内、带路径形式）时，命令在本地被拒绝，退出码 `126`，不会连接远端
+- 工具自身不提供任何提权入口
 
-## 测试
+## 退出码
+
+- 正常：远端命令的退出码原样返回
+- `126`：命中提权拦截
+- `127`：本地找不到 `ssh`
+- `130`：被 Ctrl-C 中断
+
+## 开发
 
 ```bash
-python3 -m unittest discover -s tests -t . -v
+PYTHONPATH=src python3 -m unittest discover -s tests -t . -v
 ```
 
-可选的真实远端集成检查（需连接 GPU 主机，纯用户态，不触碰系统路径）：
-
-```bash
-python3 tests/integration_remote.py --host csn@pcdh
+```text
+pyproject.toml
+src/gpuctl/
+  __init__.py   版本
+  cli.py        Typer 入口
+  ssh.py        ssh 命令构造与执行
+  guard.py      sudo 类命令拦截
+  config.py     host 默认值与环境变量
+tests/
+skill/gpu-runner/SKILL.md   Claude Code 使用规范
 ```

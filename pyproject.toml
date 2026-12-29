@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gpuctl"
+version = "0.2.0"
+description = "Run commands on a remote GPU host over SSH, just like local"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["typer>=0.12"]
+
+[project.scripts]
+gpuctl = "gpuctl.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
