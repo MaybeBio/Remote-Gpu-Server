@@ -30,4 +30,12 @@ gpuctl tmux ls
   ```
 - 默认 conda 环境 `idr`，常用 `conda run -n idr <cmd>` 或先 `conda activate idr`。
 - 交互式命令加 `-t`：`gpuctl -t tmux attach -t run1`。
+- 需要跨命令保持 `cd` / `conda activate` / 环境变量时用 `--tmux NAME`（持久 bash 会话）：
+  ```bash
+  gpuctl --tmux work cd /mnt/sdb/zht
+  gpuctl --tmux work conda activate idr
+  gpuctl --tmux work pwd
+  gpuctl --tmux work              # 直接 attach 进该 session
+  ```
+  命令参数按本地 shell 写法直接给，不要整条加引号。
 - 读完日志再下结论，不要仅凭进程存在判断训练正常；GPU 显存/利用率是整机合计。

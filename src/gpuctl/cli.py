@@ -11,6 +11,7 @@ from . import __version__
 from .config import resolve_host
 from .guard import contains_privilege_command
 from .ssh import run_remote
+from .tmux import TmuxError, TmuxTimeout, attach_session, run_in_tmux
 
 app = typer.Typer(
     add_completion=False,
@@ -25,7 +26,11 @@ app = typer.Typer(
         "Examples:\n\n"
         "  gpuctl nvidia-smi\n\n"
         "  gpuctl --host csn@pcdh wc -l /home/csn/x.file\n\n"
-        "  gpuctl tmux ls"
+        "  gpuctl tmux ls\n\n"
+        "Persistent shell in a remote tmux session:\n\n"
+        "  gpuctl --tmux work cd /mnt/sdb/zht\n\n"
+        "  gpuctl --tmux work pwd\n\n"
+        "  gpuctl --tmux work"
     ),
 )
 
@@ -43,6 +48,18 @@ def main(
     tty: bool = typer.Option(
         False, "--tty", "-t", help="Force pseudo-terminal allocation (-t)"
     ),
+    tmux: Optional[str] = typer.Option(
+        None,
+        "--tmux",
+        "-T",
+        metavar="NAME",
+        help="Run inside a persistent remote tmux bash session (cd/env/conda persist)",
+    ),
+    timeout: float = typer.Option(
+        0.0,
+        "--timeout",
+        help="Seconds to wait in --tmux mode (0 = wait forever)",
+    ),
     version: bool = typer.Option(False, "--version", help="Show version and exit"),
 ) -> None:
     if version:
@@ -58,6 +75,27 @@ def main(
         raise typer.Exit(126)
 
     target = resolve_host(host)
+
+    if tmux is not None:
+        try:
+            if not command:
+                rc = attach_session(target, tmux)
+            else:
+                rc, output = run_in_tmux(target, tmux, command, timeout=timeout)
+                typer.echo(output, nl=False)
+        except TmuxTimeout as exc:
+            _echo_err(f"gpuctl: {exc}")
+            raise typer.Exit(124)
+        except TmuxError as exc:
+            _echo_err(f"gpuctl: {exc}")
+            raise typer.Exit(1)
+        except FileNotFoundError:
+            _echo_err("gpuctl: ssh executable not found")
+            raise typer.Exit(127)
+        except KeyboardInterrupt:
+            raise typer.Exit(130)
+        raise typer.Exit(rc)
+
     try:
         rc = run_remote(target, command or None, tty=tty)
     except FileNotFoundError:

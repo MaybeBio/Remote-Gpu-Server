@@ -48,6 +48,8 @@ gpuctl [--host HOST] [--tty] [--version] -- <command...>
 | --- | --- |
 | `--host`, `-H` | SSH 目标，默认 `$GPU_HOST` 或 `csn@pcdh` |
 | `--tty`, `-t` | 强制分配伪终端（`ssh -t`），用于 `tmux attach` 等交互命令 |
+| `--tmux NAME`, `-T NAME` | 在远端持久 tmux bash 会话中执行；`cd`/`export`/`conda activate` 跨调用保留 |
+| `--timeout SEC` | `--tmux` 模式下等待上限，默认 `0` 一直等待；超时退出码 `124`，任务继续在 session 中运行 |
 | `--version` | 显示版本 |
 
 示例：
@@ -70,6 +72,23 @@ gpuctl tail -n 100 ~/run1.log
 gpuctl tmux ls
 gpuctl tmux kill-session -t run1
 ```
+
+
+### 持久 shell：`--tmux NAME`
+
+不带 `--tmux` 时每次调用都是独立 SSH 命令，`cd` 等状态不保留。加 `--tmux NAME` 后命令被送进远端名为 `NAME` 的 tmux 会话里的常驻 bash 执行，状态跨调用保留：
+
+```bash
+gpuctl --tmux work cd /mnt/sdb/zht
+gpuctl --tmux work conda activate idr
+gpuctl --tmux work pwd                      # → /mnt/sdb/zht
+gpuctl --tmux work python train.py
+gpuctl --tmux work                          # 不带命令 = 直接 attach 进该 session
+```
+
+- 命令按本地 shell 方式直接写参数，不要整条加引号（`gpuctl --tmux work ls -l`，不是 `gpuctl --tmux work "ls -l"`）。
+- 输出在命令结束后一次性返回，退出码原样返回；长任务建议开独立的 tmux session（如 `--tmux train`）。
+- `gpuctl tmux kill-session -t work` 可删除会话。
 
 > 注意：`gpuctl nvidia-smi --help` 会把 `--help` 透传给远端命令；`gpuctl --help` 才是本工具帮助。
 
@@ -97,6 +116,7 @@ src/gpuctl/
   __init__.py   版本
   cli.py        Typer 入口
   ssh.py        ssh 命令构造与执行
+  tmux.py       --tmux 持久会话执行
   guard.py      sudo 类命令拦截
   config.py     host 默认值与环境变量
 tests/

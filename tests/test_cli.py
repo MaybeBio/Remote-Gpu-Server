@@ -74,7 +74,7 @@ class CliTest(unittest.TestCase):
     def test_version(self):
         res = runner.invoke(cli.app, ["--version"])
         self.assertEqual(res.exit_code, 0)
-        self.assertIn("gpuctl 0.2.0", res.output)
+        self.assertIn("gpuctl 0.3.0", res.output)
 
 
 if __name__ == "__main__":
