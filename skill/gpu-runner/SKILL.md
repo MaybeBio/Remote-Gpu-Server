@@ -1,113 +1,126 @@
 ---
 name: gpu-runner
-description: 在远程 GPU 主机（csn@pcdh）执行命令、查看 GPU、管理 tmux 中的深度学习任务、循环改代码并跑测试时使用。统一通过 gpuctl 透传，禁止 root/sudo。
+description: Use when running commands, checking GPUs, or managing deep-learning tasks on the remote GPU host (csn@pcdh) with the local gpuctl CLI — SSH passthrough, persistent tmux shells, background tasks with logs and exit codes, file push/pull. Never use root/sudo.
 ---
 
-# gpuctl：远程 GPU 主机命令透传
+# gpuctl — remote GPU host command runner
 
-需求：像本地一样在 GPU 主机上执行命令、读文件、看输出。统一用本机 CLI `gpuctl`（SSH 透传，GPU 主机无需部署任何东西）。
+`gpuctl` is a local CLI that runs commands on the remote GPU host over SSH and
+returns their output and exit code, like a local command. Nothing is deployed
+on the GPU host. Default host `csn@pcdh` (override with `--host/-H` or
+`$GPU_HOST`); default conda env `idr`.
 
 ```bash
 gpuctl nvidia-smi
-gpuctl --host csn@pcdh wc -l /home/csn/xx.file
+gpuctl --host csn@pcdh wc -l /home/csn/x.txt
 gpuctl ls -la /home/csn/proj
-gpuctl tmux ls
 ```
 
-## 基本规则
+## Hard rules
 
-- 默认 host `csn@pcdh`，可用 `--host` / `-H` 或环境变量 `GPU_HOST` 覆盖。
-- 参数原样透传到远端，普通命令不需要额外引号；`gpuctl nvidia-smi` 等价于 `ssh csn@pcdh nvidia-smi`。退出码原样返回。
-- **禁止 root / sudo / su / doas / pkexec**：工具会以退出码 `126` 在本地拒绝。需要提权时停下，把确切命令交给用户。
-- 默认 conda 环境 `idr`。
-- 互动式命令（`tmux attach`、`less` 等）加 `-t`：`gpuctl -t tmux attach -t run1`。
+- **Never use root / `sudo` / `su` / `doas` / `pkexec`.** gpuctl rejects such
+  arguments locally with exit code `126`. If root is truly needed, stop and
+  hand the exact command to the user.
+- Do not kill, signal, or modify tmux sessions / processes you did not start
+  (e.g. existing user jobs on the shared host). Check with `gpuctl --ps` first.
+- Read the log and rc file before concluding anything; a live process is not
+  proof that training is healthy. GPU memory/utilisation are host-wide totals.
+- SSH exit code `255` means connection failure, not task death — retry slowly.
 
-## 持久 shell：`--tmux NAME`
+## Argument rules
 
-跨命令保持 `cd` / `conda activate` / `export` 环境变量：
+- Normal args pass through as argv (no extra quotes): `gpuctl nvidia-smi`.
+- `~` and `$VAR` are expanded by the **local** shell first. For remote shell
+  syntax (`source`, `$VAR`, pipes, `>`, `&&`, globs) use `-s` with one locally
+  single-quoted string:
+  ```bash
+  gpuctl --tmux work -s 'source ~/.bashrc && echo $HOME'
+  gpuctl -s 'ls ~/*.py | wc -l'
+  ```
+- Do NOT wrap a whole command in quotes without `-s` — it becomes one
+  executable name containing spaces.
+- Interactive/TUI commands need `-t`: `gpuctl -t tmux attach -t run1`.
+- `gpuctl nvidia-smi --help` passes `--help` to the remote command;
+  `gpuctl --help` is gpuctl's own help.
+
+## Persistent shell — `--tmux NAME`
+
+Commands run in a persistent interactive bash inside remote tmux session
+`NAME`; `cd`, `export`, `conda activate` persist between calls.
 
 ```bash
 gpuctl --tmux work cd /mnt/sdb/zht
 gpuctl --tmux work conda activate idr
 gpuctl --tmux work pwd
-gpuctl --tmux work              # 不带命令 = attach 进该 session（Ctrl-b d 退出）
+gpuctl --tmux work              # attach to the session (Ctrl-b d to detach)
 ```
 
-- 命令参数按本地 shell 写法直接给，**不要整条加引号**；整条加引号会被当成一个带空格的可执行文件名。
-- shell 语法（`source`、`$VAR`、管道 `|`、重定向 `>`、`&&`、`~`）需要远端 shell 解释时，用 `-s` 并在本地用单引号包住：
-  ```bash
-  gpuctl --tmux work -s 'source ~/.bashrc && echo $HOME'
-  gpuctl --tmux work -s 'cd /home/csn/proj && conda activate idr && python test.py'
-  ```
-- 不加 `-s` 时 `~` 和 `$HOME` 会被**本机** shell 先展开成本机路径，涉及远端家目录请用 `-s '...'` 或写绝对路径 `/home/csn/...`。
-- 带 `--timeout N` 可限制等待秒数（默认 `0` 一直等；超时退出码 `124`，命令继续在 session 里运行）。
-- 一个 session 是串行的：长训练不要在 `--tmux work` 里前台阻塞，改用独立 session（见下）。
+- One session is serial: do not block `work` with a long training job.
+- `--timeout N` bounds waiting (default 0 = wait; timeout exit `124`, command
+  keeps running in the session).
 
-## 多轮 loop：改代码 → 起测试 → 读结果 → 评估 GPU
+## Background tasks — `--run`
 
-1. **读写远端文件**（gpuctl 无内置 push/pull，用 stdin 管道或 rsync/scp）：
-   ```bash
-   # 上传（覆盖写远端文件）
-   cat local.py | gpuctl bash -c 'cat > /home/csn/proj/train.py'
-   # 下载
-   gpuctl cat /home/csn/proj/train.py > local.py
-   # 批量同步（直接 ssh/scp/rsync，同一套免密）
-   rsync -av --exclude '*.pth' ./proj/ csn@pcdh:/home/csn/proj/
-   ```
-   注意：`gpuctl bash -c 'cat > path'` 里的单引号由本机保留，重定向 `>` 在远端执行；`cat > /path` 也可写成 `tee /path > /dev/null`。
-2. **短测试（前台、同步拿结果）**：
-   ```bash
-   gpuctl --tmux work -s 'cd /home/csn/proj && python test.py'
-   ```
-   输出和退出码直接返回。
-3. **长任务（独立 tmux session，编号命名，写日志和退出码文件，不阻塞当前调用）**：
-   ```bash
-   gpuctl tmux new -d -s run1 'cd /home/csn/proj && source /home/csn/program/miniconda3/etc/profile.d/conda.sh && conda activate idr && python train.py > ~/run1.log 2>&1; echo $? > ~/run1.rc'
-   ```
-   **`tmux new -d` 立即返回、不返回任务退出码**，所以让命令把 `$?` 写入 `~/run1.rc`，agent 轮询该文件判断完成/失败。
-   短任务也可在独立持久 shell 里前台跑（阻塞直到结束并返回输出/退出码）：
-   ```bash
-   gpuctl --tmux run1 -s 'cd /home/csn/proj && conda activate idr && python train.py > ~/run1.log 2>&1; echo $? > ~/run1.rc'
-   ```
-   若担心前台阻塞过久，加 `--timeout 10`：超时返回 124，任务仍在 session 里继续，之后照常轮询 `run1.log` / `run1.rc`。
-4. **随时拿结果**：
-   ```bash
-   gpuctl tail -n 100 ~/run1.log
-   gpuctl cat ~/run1.rc          # 0 = 成功；非 0 = 失败退出码
-   gpuctl tmux capture-pane -p -t run1 -S -100
-   gpuctl tmux ls                 # 列出 session
-   gpuctl tmux kill-session -t run1
-   ```
-   轮询间隔 15~30 秒；单次命令不要阻塞死等；每轮循环设上限。
-5. **评估 GPU**：
-   ```bash
-   gpuctl nvidia-smi
-   gpuctl nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader
-   gpuctl nvidia-smi --query-gpu=index,memory.free --format=csv,noheader
-   ```
-   GPU 显存/利用率是整机合计，需结合 `nvidia-smi` 进程列表判断归属。
-
-## 常用快捷命令
+Each task gets its own tmux session (default next free `t001`, `t002`, ...;
+custom with `--name NAME`). Full output goes to `/tmp/gpuctl/<name>.log`, exit
+code to `/tmp/gpuctl/<name>.rc`.
 
 ```bash
-gpuctl --push <local> <remote>     # rsync 上传文件/目录
-gpuctl --pull <remote> <local>     # rsync 下载
-gpuctl --ps                        # tmux 会话/窗格 + GPU 显存/利用率/进程
-gpuctl --run [--name t001] [-s] <cmd...>   # 后台任务，日志 /tmp/gpuctl/<name>.log，退出码 /tmp/gpuctl/<name>.rc
-gpuctl --run --fg [-s] <cmd...>    # 后台任务并前台跟随输出直到结束（退出码=任务退出码）
-gpuctl --logs <name> [--lines N] [--fg]    # 看日志 / 跟随到结束
-gpuctl --status <name> | --status all      # 任务状态（running / finished rc=N）
-gpuctl --wait <name> [--timeout SEC]       # 等任务结束，退出码=任务退出码；超时 124
-gpuctl tmux attach -t <name> / kill-session -t <name>   # 肉眼看 / 杀任务
+gpuctl --run -s 'python train.py'                 # detached, prints task name
+gpuctl --run --name t001 --fg -s 'python test.py' # follow output until done
+gpuctl --logs t001 [--lines 100] [--fg]           # print log / follow
+gpuctl --status t001                              # running | finished rc=N
+gpuctl --status all
+gpuctl --wait t001 --timeout 600                  # exit code = task exit code
+gpuctl -t tmux attach -t t001                     # watch interactively
+gpuctl tmux kill-session -t t001                  # stop it (log/rc stay)
 ```
 
-- 默认任务名自动取下一个空闲的 `tNNN`（t001、t002…），自定义用 `--name NAME`。
-- 退出码 0 成功，非 0 失败；`gpuctl --wait` / `--run --fg` 直接以任务退出码退出，方便 agent 判断。
-- `--logs/--status/--wait` 的 NAME 必须与 `--run` 同名。
+- `--wait` and `--run --fg` exit with the task's exit code (`124` on timeout).
+- `--run` uses a non-interactive shell: **conda is not on PATH** (no
+  `~/.bashrc`). Activate explicitly:
+  ```bash
+  gpuctl --run --name t001 -s 'source /home/csn/program/miniconda3/etc/profile.d/conda.sh && conda activate idr && cd /home/csn/proj && python train.py'
+  ```
+  Inside `--tmux work` (interactive bash) plain `conda activate idr` works.
+- Use one task per experiment/test, and a fresh name; delete stray test
+  sessions with `gpuctl tmux kill-session -t <name>`.
 
-## 判定原则
+**Prefer `--run` over hand-built `tmux new -d` + `run1.log`/`run1.rc`**; if you
+do build tmux manually, always write `$?` to an rc file yourself (`tmux new -d`
+returns no exit code).
 
-- 读完日志/rc 文件再下结论，不要仅凭进程存在判断训练正常。
-- 完成 = 进程已退出且 rc 为 0；失败 = rc 非 0 或日志有异常（OOM/NaN/Traceback）。
-- 长任务建议一个测试/实验一个编号 session（run1、run2…），工作态（cd/conda）留在 `work`。
-- SSH 连接失败（退出码 255）不得据此判定任务已死亡，放慢重试。
+## Files — `--push` / `--pull`
+
+```bash
+gpuctl --push ./code.py /home/csn/proj/      # upload (creates remote parent dir)
+gpuctl --push ./proj/ /home/csn/proj/        # upload directory
+gpuctl --pull /home/csn/proj/run.log ./      # download (creates local parent dir)
+```
+
+## Inspect GPUs and running work
+
+```bash
+gpuctl --ps                       # tmux sessions/panes + GPU mem/util + GPU processes
+gpuctl nvidia-smi
+gpuctl nvidia-smi --query-gpu=name,memory.used,memory.free,utilization.gpu --format=csv,noheader
+gpuctl nvidia-smi --query-compute-apps=pid,used_memory,gpu_uuid --format=csv,noheader
+```
+
+Check free memory with `--ps` before launching a job so it does not OOM or
+disturb the user's running jobs.
+
+## Agent loop
+
+1. Edit locally, upload with `gpuctl --push`.
+2. Quick test synchronously:
+   `gpuctl --tmux work -s 'cd /home/csn/proj && conda activate idr && python test.py'`
+   (output + exit code returned directly).
+3. Long run in background:
+   `gpuctl --run --name t001 -s 'source /home/csn/program/miniconda3/etc/profile.d/conda.sh && conda activate idr && cd /home/csn/proj && python train.py'`
+4. Poll every 15–30 s with short calls, bounded (e.g. max 10 polls / 5 min):
+   `gpuctl --status t001`, `gpuctl --logs t001 --lines 100`,
+   `gpuctl --wait t001 --timeout 30` (exit code = 0 done / task rc / 124 still running).
+5. Check GPU with `gpuctl --ps` / `nvidia-smi` queries.
+6. On failure read `--logs t001` (OOM, NaN, Traceback, exit code) before
+   retrying; cap automatic retries (max 5) and report evidence to the user.
