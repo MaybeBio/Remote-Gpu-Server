@@ -27,12 +27,15 @@ def build_ssh_command(
     command: Sequence[str] | None = None,
     tty: bool = False,
     control_path: str | None = None,
+    shell: bool = False,
 ) -> list[str]:
     """Return the ssh argv for running *command* on *host*.
 
-    With no command, opens an interactive login shell. The remote command is
-    rendered with ``shlex.join`` so the remote shell receives the exact argv
-    the user typed locally, without needing manual quoting.
+    With no command, opens an interactive login shell. By default the remote
+    command is rendered with ``shlex.join`` so the remote shell receives the
+    exact argv the user typed locally, without needing manual quoting. With
+    ``shell=True`` the arguments are joined verbatim and interpreted by the
+    remote shell (enables ``~``, ``$VAR``, pipes, redirections).
     """
     cpath = control_path or default_control_path()
     cmd: list[str] = ["ssh"]
@@ -42,7 +45,10 @@ def build_ssh_command(
         cmd.append("-t")
     cmd.append(host)
     if command:
-        cmd.append(shlex.join(str(part) for part in command))
+        if shell:
+            cmd.append(" ".join(str(part) for part in command))
+        else:
+            cmd.append(shlex.join(str(part) for part in command))
     return cmd
 
 
@@ -50,8 +56,9 @@ def run_remote(
     host: str,
     command: Sequence[str] | None = None,
     tty: bool = False,
+    shell: bool = False,
     runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
 ) -> int:
     """Run the command over ssh with inherited stdio; return the ssh exit code."""
-    result = runner(build_ssh_command(host, command, tty=tty))
+    result = runner(build_ssh_command(host, command, tty=tty, shell=shell))
     return int(result.returncode)

@@ -65,9 +65,14 @@ def attach_session(
     return int(result.returncode)
 
 
-def build_wrapper_line(command: Sequence[str], out_path: str, rc_path: str) -> str:
-    """One-line shell text that runs *command*, tees output, and records rc."""
-    inner = shlex.join(str(part) for part in command)
+def build_wrapper_line(
+    command: Sequence[str], out_path: str, rc_path: str, shell: bool = False
+) -> str:
+    """One-line shell text that runs *command*, captures output, and records rc."""
+    if shell:
+        inner = " ".join(str(part) for part in command)
+    else:
+        inner = shlex.join(str(part) for part in command)
     # No pipeline: a brace group with redirection runs in the current shell,
     # so cd / export / conda activate persist in the tmux bash.
     return (
@@ -81,6 +86,7 @@ def run_in_tmux(
     session: str,
     command: Sequence[str],
     timeout: float = 0.0,
+    shell: bool = False,
     runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
@@ -96,7 +102,7 @@ def run_in_tmux(
     token = uuid.uuid4().hex[:12]
     out_path = f"/tmp/gpuctl_{token}.out"
     rc_path = f"/tmp/gpuctl_{token}.rc"
-    line = build_wrapper_line(command, out_path, rc_path)
+    line = build_wrapper_line(command, out_path, rc_path, shell=shell)
 
     res = _ssh(host, ["tmux", "send-keys", "-t", session, "-l", line], runner)
     if res.returncode != 0:

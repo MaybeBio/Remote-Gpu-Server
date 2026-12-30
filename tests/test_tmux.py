@@ -22,6 +22,13 @@ class TmuxUnitTest(unittest.TestCase):
         self.assertIn("> /tmp/r", line)
         self.assertNotIn("\n", line)
 
+    def test_wrapper_shell_mode_raw(self):
+        line = tmux.build_wrapper_line(
+            ["source ~/.bashrc && echo $HOME"], "/tmp/o", "/tmp/r", shell=True
+        )
+        self.assertIn("source ~/.bashrc && echo $HOME", line)
+        self.assertNotIn("'source", line)
+
     def test_ensure_session_creates_when_missing(self):
         calls = []
 
@@ -102,8 +109,8 @@ class CliTmuxTest(unittest.TestCase):
     def test_cli_tmux_dispatches_to_run_in_tmux(self):
         seen = {}
 
-        def fake(host, session, command, timeout=0.0):
-            seen.update(host=host, session=session, command=command, timeout=timeout)
+        def fake(host, session, command, timeout=0.0, shell=False):
+            seen.update(host=host, session=session, command=command, timeout=timeout, shell=shell)
             return 0, "out\n"
 
         with patch.object(cli, "run_in_tmux", fake):
@@ -113,6 +120,24 @@ class CliTmuxTest(unittest.TestCase):
         self.assertEqual(seen["session"], "work")
         self.assertEqual(seen["command"], ["pwd"])
         self.assertEqual(seen["timeout"], 5.0)
+
+    def test_cli_shell_flag_passthrough(self):
+        seen = {}
+
+        def fake(host, session, command, timeout=0.0, shell=False):
+            seen.update(command=command, shell=shell)
+            return 0, "ok\n"
+
+        with patch.object(cli, "run_in_tmux", fake):
+            res = runner.invoke(cli.app, ["--tmux", "work", "-s", "source ~/.bashrc"])
+        self.assertEqual(res.exit_code, 0)
+        self.assertTrue(seen["shell"])
+        self.assertEqual(seen["command"], ["source ~/.bashrc"])
+
+        with patch.object(cli, "run_remote", return_value=0) as rr:
+            res = runner.invoke(cli.app, ["-s", "echo $HOME"])
+        self.assertEqual(res.exit_code, 0)
+        self.assertTrue(rr.call_args.kwargs["shell"])
 
     def test_cli_tmux_without_command_attaches(self):
         seen = {}

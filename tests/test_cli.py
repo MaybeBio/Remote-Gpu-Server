@@ -13,7 +13,7 @@ class CliTest(unittest.TestCase):
     def setUp(self):
         self.calls = []
 
-        def fake(host, command=None, tty=False):
+        def fake(host, command=None, tty=False, shell=False):
             self.calls.append((host, command, tty))
             return 0
 
@@ -74,7 +74,7 @@ class CliTest(unittest.TestCase):
     def test_version(self):
         res = runner.invoke(cli.app, ["--version"])
         self.assertEqual(res.exit_code, 0)
-        self.assertIn("gpuctl 0.3.0", res.output)
+        self.assertIn("gpuctl 0.4.0", res.output)
 
 
 if __name__ == "__main__":

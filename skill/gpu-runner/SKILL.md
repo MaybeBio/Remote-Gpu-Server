@@ -37,5 +37,5 @@ gpuctl tmux ls
   gpuctl --tmux work pwd
   gpuctl --tmux work              # 直接 attach 进该 session
   ```
-  命令参数按本地 shell 写法直接给，不要整条加引号。
+  命令参数按本地 shell 写法直接给，不要整条加引号。需要远端解释 `~`/`$VAR`/管道/重定向时用 `-s` 并在本地加单引号：`gpuctl --tmux work -s 'source ~/.bashrc && echo $HOME'`。
 - 读完日志再下结论，不要仅凭进程存在判断训练正常；GPU 显存/利用率是整机合计。

@@ -50,6 +50,7 @@ gpuctl [--host HOST] [--tty] [--version] -- <command...>
 | `--tty`, `-t` | 强制分配伪终端（`ssh -t`），用于 `tmux attach` 等交互命令 |
 | `--tmux NAME`, `-T NAME` | 在远端持久 tmux bash 会话中执行；`cd`/`export`/`conda activate` 跨调用保留 |
 | `--timeout SEC` | `--tmux` 模式下等待上限，默认 `0` 一直等待；超时退出码 `124`，任务继续在 session 中运行 |
+| `--shell`, `-s` | 把剩余参数当作一条 shell 字符串交给远端 shell 解释（支持 `~`、`$VAR`、管道、重定向；本地记得加引号） |
 | `--version` | 显示版本 |
 
 示例：
@@ -89,6 +90,16 @@ gpuctl --tmux work                          # 不带命令 = 直接 attach 进�
 - 命令按本地 shell 方式直接写参数，不要整条加引号（`gpuctl --tmux work ls -l`，不是 `gpuctl --tmux work "ls -l"`）。
 - 输出在命令结束后一次性返回，退出码原样返回；长任务建议开独立的 tmux session（如 `--tmux train`）。
 - `gpuctl tmux kill-session -t work` 可删除会话。
+
+### shell 语法：`--shell` / `-s`
+
+默认参数按 argv 原样传给远端（`~` 和 `$VAR` 会像本地一样先被**本机** shell 展开）。需要远端 shell 解释 `~`、`$VAR`、管道、重定向时，用 `-s` 并把整条命令用单引号包起来：
+
+```bash
+gpuctl --tmux work -s 'source ~/.bashrc && echo $HOME'
+gpuctl --tmux work -s 'ls ~/*.py | wc -l'
+gpuctl -s 'cd /mnt/sdb/zht && pwd'
+```
 
 > 注意：`gpuctl nvidia-smi --help` 会把 `--help` 透传给远端命令；`gpuctl --help` 才是本工具帮助。
 

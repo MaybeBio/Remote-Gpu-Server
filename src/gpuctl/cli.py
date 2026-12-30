@@ -60,6 +60,15 @@ def main(
         "--timeout",
         help="Seconds to wait in --tmux mode (0 = wait forever)",
     ),
+    shell: bool = typer.Option(
+        False,
+        "--shell",
+        "-s",
+        help=(
+            "Pass the remaining args as one shell string to the remote shell "
+            "(enables ~, $VAR, pipes, redirection; quote it locally)"
+        ),
+    ),
     version: bool = typer.Option(False, "--version", help="Show version and exit"),
 ) -> None:
     if version:
@@ -81,7 +90,9 @@ def main(
             if not command:
                 rc = attach_session(target, tmux)
             else:
-                rc, output = run_in_tmux(target, tmux, command, timeout=timeout)
+                rc, output = run_in_tmux(
+                    target, tmux, command, timeout=timeout, shell=shell
+                )
                 typer.echo(output, nl=False)
         except TmuxTimeout as exc:
             _echo_err(f"gpuctl: {exc}")
@@ -97,7 +108,7 @@ def main(
         raise typer.Exit(rc)
 
     try:
-        rc = run_remote(target, command or None, tty=tty)
+        rc = run_remote(target, command or None, tty=tty, shell=shell)
     except FileNotFoundError:
         _echo_err("gpuctl: ssh executable not found")
         raise typer.Exit(127)

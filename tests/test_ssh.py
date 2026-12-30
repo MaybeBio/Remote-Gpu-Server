@@ -43,6 +43,14 @@ class SshCommandTest(unittest.TestCase):
         self.assertEqual(rc, 7)
         self.assertEqual(seen["cmd"][-1], "false")
 
+    def test_shell_mode_joins_raw(self):
+        cmd = ssh.build_ssh_command(
+            "csn@pcdh", ["source ~/.bashrc && echo $HOME"], shell=True
+        )
+        self.assertEqual(cmd[-1], "source ~/.bashrc && echo $HOME")
+        cmd = ssh.build_ssh_command("csn@pcdh", ["ls", "~"], shell=True)
+        self.assertEqual(cmd[-1], "ls ~")
+
 
 if __name__ == "__main__":
     unittest.main()
