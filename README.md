@@ -6,6 +6,12 @@
 
 一个本机 CLI · 纯 SSH · 无需远端部署 · 禁止 root
 
+<p>
+  <a href="#安装">安装</a> |
+  <a href="#用法">使用说明</a> |
+  <a href="#内置skill">skill</a> 
+</p>
+
 </div>
 
 ---
@@ -19,8 +25,6 @@
 - 硬性拦截 `sudo` / `su` / `doas` / `pkexec`
 
 ## 安装
-
-PyPI 包名 `gpuctl-ssh`（安装后命令为 `gpuctl`）：https://pypi.org/project/gpuctl-ssh/
 
 ```bash
 # uvx（免安装直接运行）
@@ -154,21 +158,4 @@ gpuctl --ps
 - `127`：本地找不到 `ssh`
 - `130`：被 Ctrl-C 中断
 
-## 开发
-
-```bash
-PYTHONPATH=src python3 -m unittest discover -s tests -t . -v
-```
-
-```text
-pyproject.toml
-src/gpuctl/
-  __init__.py   版本
-  cli.py        Typer 入口
-  ssh.py        ssh 命令构造与执行
-  tmux.py       --tmux 持久会话执行
-  guard.py      sudo 类命令拦截
-  config.py     host 默认值与环境变量
-tests/
-skill/gpu-runner/SKILL.md   Claude Code 使用规范
-```
+## 内置Skill 
