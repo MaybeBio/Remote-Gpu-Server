@@ -20,22 +20,28 @@
 
 ## 安装
 
+PyPI 包名 `gpuctl-ssh`（安装后命令为 `gpuctl`）：https://pypi.org/project/gpuctl-ssh/
+
 ```bash
-# pipx（推荐）
-pipx install .
+# uvx（免安装直接运行）
+uvx --from gpuctl-ssh gpuctl --version
 
-# 或 uv
-uv tool install .
+# uv tool
+uv tool install gpuctl-ssh
 
-# 或 pip
-pip install .
+# pipx
+pipx install gpuctl-ssh
+
+# pip
+pip install gpuctl-ssh
 ```
 
-从 Git 仓库安装：
+从 Git 仓库或源码安装：
 
 ```bash
-pipx install git+https://github.com/<you>/<repo>.git
-uvx --from git+https://github.com/<you>/<repo>.git gpuctl --version
+pipx install git+https://github.com/MaybeBio/Remote-Gpu-Server.git
+uvx --from git+https://github.com/MaybeBio/Remote-Gpu-Server.git gpuctl --version
+pip install .
 ```
 
 ## 用法
