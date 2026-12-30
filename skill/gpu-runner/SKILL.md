@@ -62,7 +62,7 @@ gpuctl --tmux work              # 不带命令 = attach 进该 session（Ctrl-b 
    输出和退出码直接返回。
 3. **长任务（独立 tmux session，编号命名，写日志和退出码文件，不阻塞当前调用）**：
    ```bash
-   gpuctl tmux new -d -s run1 'cd /home/csn/proj && source "$(conda info --base)/etc/profile.d/conda.sh" && conda activate idr && python train.py > ~/run1.log 2>&1; echo $? > ~/run1.rc'
+   gpuctl tmux new -d -s run1 'cd /home/csn/proj && source /home/csn/program/miniconda3/etc/profile.d/conda.sh && conda activate idr && python train.py > ~/run1.log 2>&1; echo $? > ~/run1.rc'
    ```
    **`tmux new -d` 立即返回、不返回任务退出码**，所以让命令把 `$?` 写入 `~/run1.rc`，agent 轮询该文件判断完成/失败。
    短任务也可在独立持久 shell 里前台跑（阻塞直到结束并返回输出/退出码）：

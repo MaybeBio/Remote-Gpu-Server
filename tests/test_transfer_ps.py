@@ -39,10 +39,17 @@ class TransferTest(unittest.TestCase):
             seen["cmd"] = cmd
             return cp(cmd, 0)
 
+        calls = []
+
+        def fake2(cmd, **kw):
+            calls.append(cmd)
+            return cp(cmd, 0)
+
         with patch("os.path.exists", return_value=True):
-            res = transfer.push("csn@pcdh", "a.py", "/r/a.py", runner=fake)
+            res = transfer.push("csn@pcdh", "a.py", "/r/sub/a.py", runner=fake2)
         self.assertEqual(res.returncode, 0)
-        self.assertEqual(seen["cmd"][-1], "csn@pcdh:/r/a.py")
+        self.assertIn("mkdir -p /r/sub", calls[0][-1])
+        self.assertEqual(calls[-1][-1], "csn@pcdh:/r/sub/a.py")
 
         res = transfer.pull("csn@pcdh", "/r/x", "/tmp/gpuctl_pull_test/x", runner=fake)
         self.assertEqual(res.returncode, 0)

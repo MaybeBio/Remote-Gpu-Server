@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import os
+import posixpath
 import subprocess
 from pathlib import Path
 from typing import Callable, Sequence
+
+from .ssh import build_ssh_command
 
 
 def _rsync_cmd(
@@ -49,6 +52,13 @@ def push(
     local_path = os.path.expanduser(local)
     if not Path(local_path).exists():
         raise FileNotFoundError(f"local path not found: {local_path}")
+    remote_parent = remote if remote.endswith("/") else posixpath.dirname(remote)
+    if remote_parent:
+        runner(
+            build_ssh_command(host, ["mkdir", "-p", remote_parent]),
+            capture_output=True,
+            text=True,
+        )
     return runner(build_push_command(host, local, remote, excludes))
 
 
