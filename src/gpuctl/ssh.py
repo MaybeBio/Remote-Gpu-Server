@@ -52,6 +52,17 @@ def build_ssh_command(
     return cmd
 
 
+def run_capture(
+    host: str,
+    command: Sequence[str],
+    runner: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+) -> subprocess.CompletedProcess:
+    """Run a remote command over ssh and capture stdout/stderr as text."""
+    return runner(
+        build_ssh_command(host, command), capture_output=True, text=True
+    )
+
+
 def run_remote(
     host: str,
     command: Sequence[str] | None = None,

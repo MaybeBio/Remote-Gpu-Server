@@ -87,6 +87,24 @@ gpuctl --tmux work              # 不带命令 = attach 进该 session（Ctrl-b 
    ```
    GPU 显存/利用率是整机合计，需结合 `nvidia-smi` 进程列表判断归属。
 
+## 常用快捷命令
+
+```bash
+gpuctl --push <local> <remote>     # rsync 上传文件/目录
+gpuctl --pull <remote> <local>     # rsync 下载
+gpuctl --ps                        # tmux 会话/窗格 + GPU 显存/利用率/进程
+gpuctl --run [--name t001] [-s] <cmd...>   # 后台任务，日志 /tmp/gpuctl/<name>.log，退出码 /tmp/gpuctl/<name>.rc
+gpuctl --run --fg [-s] <cmd...>    # 后台任务并前台跟随输出直到结束（退出码=任务退出码）
+gpuctl --logs <name> [--lines N] [--fg]    # 看日志 / 跟随到结束
+gpuctl --status <name> | --status all      # 任务状态（running / finished rc=N）
+gpuctl --wait <name> [--timeout SEC]       # 等任务结束，退出码=任务退出码；超时 124
+gpuctl tmux attach -t <name> / kill-session -t <name>   # 肉眼看 / 杀任务
+```
+
+- 默认任务名自动取下一个空闲的 `tNNN`（t001、t002…），自定义用 `--name NAME`。
+- 退出码 0 成功，非 0 失败；`gpuctl --wait` / `--run --fg` 直接以任务退出码退出，方便 agent 判断。
+- `--logs/--status/--wait` 的 NAME 必须与 `--run` 同名。
+
 ## 判定原则
 
 - 读完日志/rc 文件再下结论，不要仅凭进程存在判断训练正常。

@@ -103,6 +103,39 @@ gpuctl -s 'cd /mnt/sdb/zht && pwd'
 
 > 注意：`gpuctl nvidia-smi --help` 会把 `--help` 透传给远端命令；`gpuctl --help` 才是本工具帮助。
 
+## 远程任务：`--run` / `--logs` / `--status` / `--wait`
+
+每个后台任务在远端开一个编号 tmux 会话（默认 `t001`、`t002`…，可用 `--name` 自定义），输出写入 `/tmp/gpuctl/<name>.log`，退出码写入 `/tmp/gpuctl/<name>.rc`：
+
+```bash
+gpuctl --run --name t001 -s 'cd /home/csn/proj && python train.py'   # 后台启动
+gpuctl --run -s 'python test.py'                                     # 自动编号
+gpuctl --run --fg -s 'python quick_test.py'                          # 前台跟输出直到结束
+gpuctl --logs t001 [--lines 100] [--fg]                              # 查看日志 / 持续跟踪
+gpuctl --status t001                                                 # running / finished rc=N
+gpuctl --status all                                                  # 列出所有任务
+gpuctl --wait t001 --timeout 600                                     # 等到结束，退出码=任务退出码
+```
+
+- 退出码 `0` 成功、非 0 失败；`--wait`/`--fg` 会以任务的退出码退出；超时退出码 `124`（任务继续运行）。
+- 任务也可随时用 `gpuctl -t tmux attach -t t001` 肉眼围观（`Ctrl-b d` 退出），或 `gpuctl tmux kill-session -t t001` 结束。
+
+## 文件传输：`--push` / `--pull`
+
+```bash
+gpuctl --push ./code.py /home/csn/proj/          # rsync 上传
+gpuctl --push ./proj/ /home/csn/proj/            # 上传目录
+gpuctl --pull /home/csn/proj/run.log ./          # rsync 下载
+```
+
+## 总览：`--ps`
+
+一次列出远端 tmux 会话/窗格以及 GPU 显存/利用率/占用进程：
+
+```bash
+gpuctl --ps
+```
+
 ## 安全
 
 - 参数中任何 token 命中 `sudo` / `su` / `doas` / `pkexec`（含引号内、带路径形式）时，命令在本地被拒绝，退出码 `126`，不会连接远端
